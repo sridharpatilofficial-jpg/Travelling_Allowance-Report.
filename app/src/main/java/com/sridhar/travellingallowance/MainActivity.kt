@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var list: LinearLayout
     private lateinit var search: EditText
     private var editing = -1
+    private var totalLabel: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -61,7 +62,8 @@ class MainActivity : Activity() {
         root.addView(TextView(this).apply { text="Offline • Data saved on this phone"; textSize=13f })
         val sc=ScrollView(this); val body=LinearLayout(this).apply { orientation=1 }
         val total=records.sumOf { it.optString("Amount").toDoubleOrNull() ?: 0.0 }
-        body.addView(TextView(this).apply { text="Records: ${records.size}     Amount total: ${"%.2f".format(total)}"; textSize=16f; setPadding(8,16,8,16) })
+        totalLabel = TextView(this).apply { text="Records: ${records.size}     Total Amount: ${"%.2f".format(total)}"; textSize=16f; setPadding(8,16,8,16) }
+        body.addView(totalLabel)
         body.addView(TextView(this).apply { text=if(editing<0) "New entry" else "Edit entry"; textSize=18f })
         inputs.clear()
         fields.forEach { f ->
@@ -71,6 +73,7 @@ class MainActivity : Activity() {
                     hint = "Select Karnataka district"
                     setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, karnatakaDistricts))
                     threshold = 1
+                    if (editing < 0) setText(prefs.getString("last_district", ""), false)
                 }
                 "Call Attended Date", "Call Closed Date" -> EditText(this).apply {
                     hint = "Select date (dd-MM-yyyy)"
@@ -87,11 +90,27 @@ class MainActivity : Activity() {
             }
             e.textSize = 15f
             inputs.add(e); body.addView(e)
+            if (f == "Amount") {
+                e.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+                e.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        val savedTotal = records.sumOf { it.optString("Amount").toDoubleOrNull() ?: 0.0 }
+                        val oldAmount = if (editing >= 0) records[editing].optString("Amount").toDoubleOrNull() ?: 0.0 else 0.0
+                        val currentAmount = s?.toString()?.toDoubleOrNull() ?: 0.0
+                        val runningTotal = savedTotal - oldAmount + currentAmount
+                        totalLabel?.text = "Records: ${records.size}     Total Amount: ${"%.2f".format(runningTotal)}"
+                    }
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                })
+            }
         }
         body.addView(btn(if(editing<0) "Save entry" else "Update entry") {
             val o=JSONObject(); fields.forEachIndexed { i,f -> o.put(f,inputs[i].text.toString().trim()) }
             if(o.optString("Branch Name").isBlank()) { inputs[0].error="Required"; return@btn }
             if(editing<0) records.add(o) else records[editing]=o
+            val selectedDistrict = o.optString("District")
+            if (selectedDistrict.isNotBlank()) prefs.edit().putString("last_district", selectedDistrict).apply()
             editing=-1; saveAll(); showScreen()
         })
         body.addView(btn("Clear form") { editing=-1; showScreen() })
