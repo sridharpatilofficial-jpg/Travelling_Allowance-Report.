@@ -1,0 +1,79 @@
+package com.sridhar.travellingallowance
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Bundle
+import android.view.View
+import android.widget.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+class MainActivity : Activity() {
+    private val fields = listOf("Branch Name","District","Contact Person","Bike/Bus","Product Type","Make","Model No.","Problem Reported","Travel KM","Amount","Call Attended Date","Call Closed Date","IS PART REPLACED","Part Replaced/ Consumed","PART CHARGEABLE /AMC","Call type","Status")
+    private val prefs by lazy { getSharedPreferences("local_records", MODE_PRIVATE) }
+    private val records = mutableListOf<JSONObject>()
+    private val inputs = mutableListOf<EditText>()
+    private lateinit var list: LinearLayout
+    private lateinit var search: EditText
+    private var editing = -1
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val saved = JSONArray(prefs.getString("records","[]"))
+        for (i in 0 until saved.length()) records.add(saved.getJSONObject(i))
+        showScreen()
+    }
+    private fun saveAll() {
+        val a=JSONArray(); records.forEach { a.put(it) }
+        prefs.edit().putString("records",a.toString()).apply()
+    }
+    private fun btn(t:String, f:()->Unit)=Button(this).apply { text=t; setOnClickListener { f() } }
+    private fun showScreen() {
+        val root=LinearLayout(this).apply { orientation=1; setPadding(24,18,24,18); setBackgroundColor(0xfff3f6f8.toInt()) }
+        root.addView(TextView(this).apply { text="Travel Allowance Report"; textSize=24f; setTextColor(0xff123b5d.toInt()) })
+        root.addView(TextView(this).apply { text="Offline • Data saved on this phone"; textSize=13f })
+        val sc=ScrollView(this); val body=LinearLayout(this).apply { orientation=1 }
+        val total=records.sumOf { it.optString("Amount").toDoubleOrNull() ?: 0.0 }
+        body.addView(TextView(this).apply { text="Records: ${records.size}     Amount total: ${"%.2f".format(total)}"; textSize=16f; setPadding(8,16,8,16) })
+        body.addView(TextView(this).apply { text=if(editing<0) "New entry" else "Edit entry"; textSize=18f })
+        inputs.clear()
+        fields.forEach { f ->
+            body.addView(TextView(this).apply { text=f; textSize=14f; setPadding(0,12,0,2) })
+            val e=EditText(this).apply { hint=f; textSize=15f; if(f in listOf("Problem Reported","Part Replaced/ Consumed")) minLines=2 }
+            inputs.add(e); body.addView(e)
+        }
+        body.addView(btn(if(editing<0) "Save entry" else "Update entry") {
+            val o=JSONObject(); fields.forEachIndexed { i,f -> o.put(f,inputs[i].text.toString().trim()) }
+            if(o.optString("Branch Name").isBlank()) { inputs[0].error="Required"; return@btn }
+            if(editing<0) records.add(o) else records[editing]=o
+            editing=-1; saveAll(); showScreen()
+        })
+        body.addView(btn("Clear form") { editing=-1; showScreen() })
+        body.addView(TextView(this).apply { text="Saved entries"; textSize=18f; setPadding(0,18,0,4) })
+        search=EditText(this).apply { hint="Search records"; singleLine=true }; body.addView(search)
+        list=LinearLayout(this).apply { orientation=1 }; body.addView(list)
+        search.addTextChangedListener(object: android.text.TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,st:Int,c:Int,a:Int) {}
+            override fun onTextChanged(s:CharSequence?,st:Int,b:Int,c:Int) { refresh() }
+            override fun afterTextChanged(s:android.text.Editable?) {}
+        })
+        sc.addView(body); root.addView(sc,LinearLayout.LayoutParams(-1,0,1f)); setContentView(root)
+        if(editing>=0) fields.forEachIndexed { i,f -> inputs[i].setText(records[editing].optString(f)) }
+        refresh()
+    }
+    private fun refresh() {
+        if(!::list.isInitialized) return
+        list.removeAllViews()
+        val q=if(::search.isInitialized) search.text.toString().lowercase() else ""
+        records.forEachIndexed { i,o ->
+            if(q.isNotEmpty() && fields.none { o.optString(it).lowercase().contains(q) }) return@forEachIndexed
+            val card=LinearLayout(this).apply { orientation=1; setPadding(8,10,8,10); setBackgroundColor(-1) }
+            card.addView(TextView(this).apply { text="${i+1}. ${o.optString("Branch Name")} • ${o.optString("District")}"; textSize=16f })
+            card.addView(TextView(this).apply { text="Contact: ${o.optString("Contact Person")}   Amount: ${o.optString("Amount")}"; textSize=13f })
+            val row=LinearLayout(this).apply { orientation=0 }
+            row.addView(btn("Edit") { editing=i; showScreen() },LinearLayout.LayoutParams(0,-2,1f))
+            row.addView(btn("Delete") { AlertDialog.Builder(this@MainActivity).setMessage("Delete this record?").setNegativeButton("Cancel",null).setPositiveButton("Delete") { _,_-> records.removeAt(i); saveAll(); refresh() }.show() },LinearLayout.LayoutParams(0,-2,1f))
+            card.addView(row); list.addView(card); list.addView(View(this).apply { setBackgroundColor(0xffdddddd.toInt()) },LinearLayout.LayoutParams(-1,1))
+        }
+    }
+}
