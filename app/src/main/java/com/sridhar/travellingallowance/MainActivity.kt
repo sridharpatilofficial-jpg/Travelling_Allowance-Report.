@@ -2,14 +2,27 @@ package com.sridhar.travellingallowance
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.DatePickerDialog
 import android.os.Bundle
 import android.view.View
 import android.widget.*
+import android.text.InputType
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : Activity() {
     private val fields = listOf("Branch Name","District","Contact Person","Bike/Bus","Product Type","Make","Model No.","Problem Reported","Travel KM","Amount","Call Attended Date","Call Closed Date","IS PART REPLACED","Part Replaced/ Consumed","PART CHARGEABLE /AMC","Call type","Status")
+    private val karnatakaDistricts = listOf(
+        "Bagalkote","Ballari","Belagavi","Bengaluru Rural","Bengaluru Urban","Bidar",
+        "Chamarajanagar","Chikkaballapur","Chikkamagaluru","Chitradurga","Dakshina Kannada",
+        "Davanagere","Dharwad","Gadag","Hassan","Haveri","Kalaburagi","Kodagu","Kolar",
+        "Koppal","Mandya","Mysuru","Raichur","Ramanagara","Shivamogga","Tumakuru",
+        "Udupi","Uttara Kannada","Vijayapura","Vijayanagara","Yadgir"
+    )
+    private val dateFormat = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault())
     private val prefs by lazy { getSharedPreferences("local_records", MODE_PRIVATE) }
     private val records = mutableListOf<JSONObject>()
     private val inputs = mutableListOf<EditText>()
@@ -28,6 +41,20 @@ class MainActivity : Activity() {
         prefs.edit().putString("records",a.toString()).apply()
     }
     private fun btn(t:String, f:()->Unit)=Button(this).apply { text=t; setOnClickListener { f() } }
+    private fun showDatePicker(field: String, input: EditText) {
+        val cal = Calendar.getInstance()
+        val existing = input.text.toString().trim()
+        if (existing.isNotEmpty()) {
+            runCatching { cal.time = dateFormat.parse(existing)!! }
+        }
+        DatePickerDialog(this, { _, year, month, day ->
+            cal.set(year, month, day)
+            input.setText(dateFormat.format(cal.time))
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
+            setTitle("Select $field")
+            show()
+        }
+    }
     private fun showScreen() {
         val root=LinearLayout(this).apply { orientation=1; setPadding(24,18,24,18); setBackgroundColor(0xfff3f6f8.toInt()) }
         root.addView(TextView(this).apply { text="Travel Allowance Report"; textSize=24f; setTextColor(0xff123b5d.toInt()) })
@@ -39,7 +66,26 @@ class MainActivity : Activity() {
         inputs.clear()
         fields.forEach { f ->
             body.addView(TextView(this).apply { text=f; textSize=14f; setPadding(0,12,0,2) })
-            val e=EditText(this).apply { hint=f; textSize=15f; if(f in listOf("Problem Reported","Part Replaced/ Consumed")) minLines=2 }
+            val e: EditText = when (f) {
+                "District" -> AutoCompleteTextView(this).apply {
+                    hint = "Select Karnataka district"
+                    setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, karnatakaDistricts))
+                    threshold = 1
+                }
+                "Call Attended Date", "Call Closed Date" -> EditText(this).apply {
+                    hint = "Select date (dd-MM-yyyy)"
+                    isFocusable = false
+                    isClickable = true
+                    inputType = InputType.TYPE_NULL
+                    setOnClickListener { showDatePicker(f, this) }
+                }
+                else -> EditText(this).apply {
+                    hint=f
+                    textSize=15f
+                    if(f in listOf("Problem Reported","Part Replaced/ Consumed")) minLines=2
+                }
+            }
+            e.textSize = 15f
             inputs.add(e); body.addView(e)
         }
         body.addView(btn(if(editing<0) "Save entry" else "Update entry") {
