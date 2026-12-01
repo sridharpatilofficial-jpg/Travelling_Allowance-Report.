@@ -50,7 +50,7 @@ class MainActivity : Activity() {
         })
         body.addView(btn("Clear form") { editing=-1; showScreen() })
         body.addView(TextView(this).apply { text="Saved entries"; textSize=18f; setPadding(0,18,0,4) })
-        search=EditText(this).apply { hint="Search records"; singleLine=true }; body.addView(search)
+        search=EditText(this).apply { hint="Search records"; setSingleLine(true) }; body.addView(search)
         list=LinearLayout(this).apply { orientation=1 }; body.addView(list)
         search.addTextChangedListener(object: android.text.TextWatcher {
             override fun beforeTextChanged(s:CharSequence?,st:Int,c:Int,a:Int) {}
