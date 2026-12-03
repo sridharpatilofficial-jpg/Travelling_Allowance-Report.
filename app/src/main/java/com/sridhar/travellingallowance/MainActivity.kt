@@ -71,6 +71,18 @@ class MainActivity : Activity() {
             alpha = 0f
         }
         root.addView(logo, LinearLayout.LayoutParams(230.dp(), 230.dp()))
+        val bike = TextView(this).apply {
+            text = "🏍️"
+            textSize = 38f
+            gravity = Gravity.CENTER
+        }
+        root.addView(bike, LinearLayout.LayoutParams(-1, 54.dp()))
+        ObjectAnimator.ofFloat(bike, View.TRANSLATION_X, -150f, 150f).apply {
+            duration = 1500
+            repeatCount = ObjectAnimator.INFINITE
+            repeatMode = ObjectAnimator.REVERSE
+            start()
+        }
         val title = TextView(this).apply {
             text = "TRAVEL ALLOWANCE REPORT"
             textSize = 20f
@@ -81,7 +93,7 @@ class MainActivity : Activity() {
         }
         root.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 22.dp() })
         val credit = TextView(this).apply {
-            text = "Made By SMART PC SOLUTIONS"
+            text = "This app was developed by SMART PC SOLUTIONS"
             textSize = 14f
             gravity = Gravity.CENTER
             setTextColor(0xffd8e8ff.toInt())
