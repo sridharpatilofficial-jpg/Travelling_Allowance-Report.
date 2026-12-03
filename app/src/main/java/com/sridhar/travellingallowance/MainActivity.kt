@@ -1,6 +1,8 @@
 package com.sridhar.travellingallowance
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.animation.AnimatorSet
@@ -18,6 +20,8 @@ import java.util.Calendar
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
+import org.apache.poi.ss.usermodel.WorkbookFactory
+import org.apache.poi.ss.usermodel.DataFormatter
 
 class MainActivity : Activity() {
     private val fields = listOf("Branch Name","District","Contact Person","Bike/Bus","Product Type","Make","Model No.","Problem Reported","Travel KM","Amount","Call Attended Date","Call Closed Date","IS PART REPLACED","Part Replaced/ Consumed","PART CHARGEABLE /AMC","Call type","Status")
@@ -36,6 +40,8 @@ class MainActivity : Activity() {
     private lateinit var search: EditText
     private var editing = -1
     private var totalLabel: TextView? = null
+    private var exportWorkbook: org.apache.poi.ss.usermodel.Workbook? = null
+    private val excelColumns = mapOf(0 to 2, 1 to 6, 2 to 7, 3 to 8, 4 to 9, 5 to 10, 6 to 11, 7 to 13, 8 to 14, 9 to 15, 10 to 16, 11 to 18, 12 to 24, 13 to 25, 14 to 26, 15 to 27, 16 to 28)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,6 +126,8 @@ class MainActivity : Activity() {
         val root=LinearLayout(this).apply { orientation=1; setPadding(24,18,24,18); setBackgroundColor(0xfff3f6f8.toInt()) }
         root.addView(TextView(this).apply { text="Travel Allowance Report"; textSize=24f; setTextColor(0xff123b5d.toInt()) })
         root.addView(TextView(this).apply { text="Offline • Data saved on this phone"; textSize=13f })
+        root.addView(btn("Import Excel") { chooseExcelToImport() })
+        root.addView(btn("Export Excel (keep original format)") { chooseExcelTemplate() })
         val sc=ScrollView(this); val body=LinearLayout(this).apply { orientation=1 }
         val total=records.sumOf { it.optString("Amount").toDoubleOrNull() ?: 0.0 }
         totalLabel = TextView(this).apply { text="Records: ${records.size}     Total Amount: ${"%.2f".format(total)}"; textSize=16f; setPadding(8,16,8,16) }
@@ -186,6 +194,103 @@ class MainActivity : Activity() {
         if(editing>=0) fields.forEachIndexed { i,f -> inputs[i].setText(records[editing].optString(f)) }
         refresh()
     }
+
+    private fun chooseExcelToImport() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }
+        startActivityForResult(intent, 4101)
+    }
+
+    private fun chooseExcelTemplate() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        }
+        startActivityForResult(intent, 4102)
+    }
+
+    @Deprecated("Deprecated in Android API; retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        try {
+            if (requestCode == 4101) importExcel(uri)
+            if (requestCode == 4102) {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                exportWorkbook = contentResolver.openInputStream(uri)?.use { WorkbookFactory.create(it) }
+                val create = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    putExtra(Intent.EXTRA_TITLE, "Travel_Allowance_Report.xlsx")
+                }
+                startActivityForResult(create, 4103)
+            } else if (requestCode == 4103) {
+                val workbook = exportWorkbook ?: return
+                writeRecordsToTemplate(workbook)
+                contentResolver.openOutputStream(uri)?.use { workbook.write(it) }
+                workbook.close()
+                exportWorkbook = null
+                Toast.makeText(this, "Excel exported with the selected template format", Toast.LENGTH_LONG).show()
+            }
+        } catch (e: Exception) {
+            exportWorkbook?.close()
+            exportWorkbook = null
+            Toast.makeText(this, "Excel error: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun importExcel(uri: Uri) {
+        val formatter = DataFormatter()
+        val imported = mutableListOf<JSONObject>()
+        contentResolver.openInputStream(uri).use { stream ->
+            val workbook = WorkbookFactory.create(stream)
+            val sheet = workbook.getSheet("KPL") ?: workbook.getSheetAt(0)
+            for (rowIndex in 1..50) {
+                val row = sheet.getRow(rowIndex) ?: continue
+                val item = JSONObject()
+                fields.forEachIndexed { fieldIndex, field ->
+                    val cell = row.getCell(excelColumns[fieldIndex]!!)
+                    item.put(field, if (cell == null) "" else formatter.formatCellValue(cell).trim())
+                }
+                if (item.optString("Branch Name").isNotBlank()) imported.add(item)
+            }
+            workbook.close()
+        }
+        records.clear()
+        records.addAll(imported)
+        saveAll()
+        editing = -1
+        showScreen()
+        Toast.makeText(this, "Imported ${imported.size} records from Excel", Toast.LENGTH_LONG).show()
+    }
+
+    private fun writeRecordsToTemplate(workbook: org.apache.poi.ss.usermodel.Workbook) {
+        val sheet = workbook.getSheet("KPL") ?: workbook.getSheetAt(0)
+        val styleRow = sheet.getRow(1)
+        for (i in 0 until 50) {
+            val row = sheet.getRow(i + 1) ?: sheet.createRow(i + 1)
+            if (styleRow != null && row !== styleRow) {
+                for (col in 0 until 35) {
+                    if (row.getCell(col) == null) {
+                        val cell = row.createCell(col)
+                        styleRow.getCell(col)?.let { cell.cellStyle = it.cellStyle }
+                    }
+                }
+            }
+            excelColumns.forEach { (fieldIndex, columnIndex) ->
+                val cell = row.getCell(columnIndex) ?: row.createCell(columnIndex)
+                val value = records.getOrNull(i)?.optString(fields[fieldIndex]).orEmpty()
+                cell.setCellValue(value)
+            }
+        }
+        val totalRow = sheet.getRow(51) ?: sheet.createRow(51)
+        val totalCell = totalRow.getCell(15) ?: totalRow.createCell(15)
+        totalCell.cellFormula = "SUM(P2:P51)"
+    }
+
     private fun refresh() {
         if(!::list.isInitialized) return
         list.removeAllViews()
