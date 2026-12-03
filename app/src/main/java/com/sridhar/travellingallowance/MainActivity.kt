@@ -3,6 +3,12 @@ package com.sridhar.travellingallowance
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
+import android.animation.AnimatorSet
+import android.animation.ObjectAnimator
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.widget.ImageView
 import android.os.Bundle
 import android.view.View
 import android.widget.*
@@ -35,8 +41,62 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val saved = JSONArray(prefs.getString("records","[]"))
         for (i in 0 until saved.length()) records.add(saved.getJSONObject(i))
-        showScreen()
+        showSplashScreen()
     }
+    private fun showSplashScreen() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(24, 30, 24, 24)
+            setBackgroundColor(0xff082b5e.toInt())
+        }
+        val logo = ImageView(this).apply {
+            setImageResource(R.drawable.app_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            alpha = 0f
+        }
+        root.addView(logo, LinearLayout.LayoutParams(230.dp(), 230.dp()))
+        val title = TextView(this).apply {
+            text = "TRAVEL ALLOWANCE REPORT"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(0xffffffff.toInt())
+            letterSpacing = 0.04f
+            alpha = 0f
+        }
+        root.addView(title, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 22.dp() })
+        val credit = TextView(this).apply {
+            text = "Made By SMART PC SOLUTIONS"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(0xffd8e8ff.toInt())
+            alpha = 0f
+        }
+        root.addView(credit, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 18.dp() })
+        setContentView(root)
+        AnimatorSet().apply {
+            playTogether(
+                ObjectAnimator.ofFloat(logo, View.SCALE_X, 0.72f, 1f),
+                ObjectAnimator.ofFloat(logo, View.SCALE_Y, 0.72f, 1f),
+                ObjectAnimator.ofFloat(logo, View.ALPHA, 0f, 1f)
+            )
+            duration = 950
+            start()
+        }
+        AnimatorSet().apply {
+            playTogether(
+                ObjectAnimator.ofFloat(title, View.ALPHA, 0f, 1f),
+                ObjectAnimator.ofFloat(title, View.TRANSLATION_Y, 18f, 0f),
+                ObjectAnimator.ofFloat(credit, View.ALPHA, 0f, 1f)
+            )
+            startDelay = 450
+            duration = 800
+            start()
+        }
+        Handler(Looper.getMainLooper()).postDelayed({ showScreen() }, 2300)
+    }
+    private fun Int.dp(): Int = (this * resources.displayMetrics.density).toInt()
+
     private fun saveAll() {
         val a=JSONArray(); records.forEach { a.put(it) }
         prefs.edit().putString("records",a.toString()).apply()
