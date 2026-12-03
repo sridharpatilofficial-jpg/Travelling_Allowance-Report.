@@ -298,7 +298,11 @@ class MainActivity : Activity() {
     }
 
     private fun elements(parent: org.w3c.dom.Node, localName: String): List<Element> {
-        val found = (parent as Element).getElementsByTagNameNS("*", localName)
+        val found = when (parent) {
+            is Document -> parent.getElementsByTagNameNS("*", localName)
+            is Element -> parent.getElementsByTagNameNS("*", localName)
+            else -> return emptyList()
+        }
         return (0 until found.length).mapNotNull { found.item(it) as? Element }
     }
 
