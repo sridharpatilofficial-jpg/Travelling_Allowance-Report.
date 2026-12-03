@@ -20,8 +20,17 @@ import java.util.Calendar
 import java.util.Locale
 import org.json.JSONArray
 import org.json.JSONObject
-import org.apache.poi.ss.usermodel.WorkbookFactory
-import org.apache.poi.ss.usermodel.DataFormatter
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import java.util.zip.ZipEntry
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
+import org.w3c.dom.Document
+import org.w3c.dom.Element
 
 class MainActivity : Activity() {
     private val fields = listOf("Branch Name","District","Contact Person","Bike/Bus","Product Type","Make","Model No.","Problem Reported","Travel KM","Amount","Call Attended Date","Call Closed Date","IS PART REPLACED","Part Replaced/ Consumed","PART CHARGEABLE /AMC","Call type","Status")
@@ -40,7 +49,7 @@ class MainActivity : Activity() {
     private lateinit var search: EditText
     private var editing = -1
     private var totalLabel: TextView? = null
-    private var exportWorkbook: org.apache.poi.ss.usermodel.Workbook? = null
+    private var exportTemplate: ByteArray? = null
     private val excelColumns = mapOf(0 to 2, 1 to 6, 2 to 7, 3 to 8, 4 to 9, 5 to 10, 6 to 11, 7 to 13, 8 to 14, 9 to 15, 10 to 16, 11 to 18, 12 to 24, 13 to 25, 14 to 26, 15 to 27, 16 to 28)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -217,78 +226,228 @@ class MainActivity : Activity() {
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         try {
-            if (requestCode == 4101) importExcel(uri)
-            if (requestCode == 4102) {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                exportWorkbook = contentResolver.openInputStream(uri)?.use { WorkbookFactory.create(it) }
-                val create = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                    putExtra(Intent.EXTRA_TITLE, "Travel_Allowance_Report.xlsx")
+            when (requestCode) {
+                4101 -> importExcel(uri)
+                4102 -> {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    exportTemplate = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val create = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        putExtra(Intent.EXTRA_TITLE, "Travel_Allowance_Report.xlsx")
+                    }
+                    startActivityForResult(create, 4103)
                 }
-                startActivityForResult(create, 4103)
-            } else if (requestCode == 4103) {
-                val workbook = exportWorkbook ?: return
-                writeRecordsToTemplate(workbook)
-                contentResolver.openOutputStream(uri)?.use { workbook.write(it) }
-                workbook.close()
-                exportWorkbook = null
-                Toast.makeText(this, "Excel exported with the selected template format", Toast.LENGTH_LONG).show()
+                4103 -> {
+                    val template = exportTemplate ?: return
+                    val result = writeRecordsToTemplate(template)
+                    contentResolver.openOutputStream(uri)?.use { it.write(result) }
+                    exportTemplate = null
+                    Toast.makeText(this, "Excel exported with the selected template format", Toast.LENGTH_LONG).show()
+                }
             }
         } catch (e: Exception) {
-            exportWorkbook?.close()
-            exportWorkbook = null
-            Toast.makeText(this, "Excel error: ${e.message}", Toast.LENGTH_LONG).show()
+            exportTemplate = null
+            Toast.makeText(this, "Excel error: " + e.message, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private data class XlsxParts(val entries: LinkedHashMap<String, ByteArray>, val sheetPath: String, val sharedStrings: List<String>)
+
+    private fun readZip(bytes: ByteArray): LinkedHashMap<String, ByteArray> {
+        val entries = LinkedHashMap<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                if (!entry.isDirectory) {
+                    val out = ByteArrayOutputStream()
+                    zip.copyTo(out)
+                    entries[entry.name] = out.toByteArray()
+                }
+                zip.closeEntry()
+            }
+        }
+        return entries
+    }
+
+    private fun writeZip(entries: LinkedHashMap<String, ByteArray>): ByteArray {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            entries.forEach { (name, bytes) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(bytes)
+                zip.closeEntry()
+            }
+        }
+        return out.toByteArray()
+    }
+
+    private fun parseXml(bytes: ByteArray): Document {
+        val factory = DocumentBuilderFactory.newInstance()
+        factory.isNamespaceAware = true
+        return factory.newDocumentBuilder().parse(ByteArrayInputStream(bytes))
+    }
+
+    private fun xmlBytes(doc: Document): ByteArray {
+        val out = ByteArrayOutputStream()
+        val transformer = TransformerFactory.newInstance().newTransformer()
+        transformer.setOutputProperty("encoding", "UTF-8")
+        transformer.setOutputProperty("omit-xml-declaration", "no")
+        transformer.transform(DOMSource(doc), StreamResult(out))
+        return out.toByteArray()
+    }
+
+    private fun elements(parent: org.w3c.dom.Node, localName: String): List<Element> {
+        val found = (parent as Element).getElementsByTagNameNS("*", localName)
+        return (0 until found.length).mapNotNull { found.item(it) as? Element }
+    }
+
+    private fun loadXlsx(bytes: ByteArray): XlsxParts {
+        val entries = readZip(bytes)
+        val workbookDoc = parseXml(entries["xl/workbook.xml"] ?: error("Invalid XLSX: workbook.xml missing"))
+        val sheet = elements(workbookDoc, "sheet").firstOrNull { it.getAttribute("name") == "KPL" }
+            ?: elements(workbookDoc, "sheet").firstOrNull() ?: error("No worksheet found")
+        val relId = sheet.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id")
+        val relsDoc = parseXml(entries["xl/_rels/workbook.xml.rels"] ?: error("Invalid XLSX: workbook relationships missing"))
+        val relation = elements(relsDoc, "Relationship").firstOrNull { it.getAttribute("Id") == relId }
+            ?: error("Worksheet relationship not found")
+        var target = relation.getAttribute("Target").replace("\\", "/")
+        if (target.startsWith("/")) target = target.removePrefix("/")
+        else if (!target.startsWith("xl/")) target = "xl/$target"
+        val parts = mutableListOf<String>()
+        target.split("/").forEach { part ->
+            when (part) {
+                "", "." -> Unit
+                ".." -> if (parts.isNotEmpty()) parts.removeAt(parts.lastIndex)
+                else -> parts.add(part)
+            }
+        }
+        val sheetPath = parts.joinToString("/")
+        if (!entries.containsKey(sheetPath)) error("Worksheet XML not found: $sheetPath")
+        val shared = entries["xl/sharedStrings.xml"]?.let { data ->
+            val doc = parseXml(data)
+            elements(doc, "si").map { si -> elements(si, "t").joinToString("") { it.textContent ?: "" } }
+        } ?: emptyList()
+        return XlsxParts(entries, sheetPath, shared)
+    }
+
+    private fun columnName(index: Int): String {
+        var n = index + 1
+        val result = StringBuilder()
+        while (n > 0) {
+            val rem = (n - 1) % 26
+            result.insert(0, ('A'.code + rem).toChar())
+            n = (n - 1) / 26
+        }
+        return result.toString()
+    }
+
+    private fun cellRef(column: Int, row: Int) = columnName(column) + row
+
+    private fun cellColumn(ref: String): Int {
+        var value = 0
+        ref.takeWhile { it.isLetter() }.uppercase(Locale.ROOT).forEach { value = value * 26 + (it - 'A' + 1) }
+        return value - 1
+    }
+
+    private fun findCell(row: Element, reference: String): Element? =
+        elements(row, "c").firstOrNull { it.getAttribute("r") == reference }
+
+    private fun readCellValue(sheetDoc: Document, rowNumber: Int, column: Int, shared: List<String>): String {
+        val row = elements(sheetDoc, "row").firstOrNull { it.getAttribute("r") == rowNumber.toString() } ?: return ""
+        val cell = findCell(row, cellRef(column, rowNumber)) ?: return ""
+        return when (cell.getAttribute("t")) {
+            "inlineStr" -> elements(cell, "t").joinToString("") { it.textContent ?: "" }
+            "s" -> {
+                val index = elements(cell, "v").firstOrNull()?.textContent?.toIntOrNull() ?: -1
+                shared.getOrNull(index).orEmpty()
+            }
+            "b" -> if (elements(cell, "v").firstOrNull()?.textContent == "1") "TRUE" else "FALSE"
+            else -> elements(cell, "v").firstOrNull()?.textContent?.trim().orEmpty()
         }
     }
 
     private fun importExcel(uri: Uri) {
-        val formatter = DataFormatter()
+        val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: error("Cannot open Excel file")
+        val parts = loadXlsx(bytes)
+        val sheetDoc = parseXml(parts.entries[parts.sheetPath]!!)
         val imported = mutableListOf<JSONObject>()
-        contentResolver.openInputStream(uri).use { stream ->
-            val workbook = WorkbookFactory.create(stream)
-            val sheet = workbook.getSheet("KPL") ?: workbook.getSheetAt(0)
-            for (rowIndex in 1..50) {
-                val row = sheet.getRow(rowIndex) ?: continue
-                val item = JSONObject()
-                fields.forEachIndexed { fieldIndex, field ->
-                    val cell = row.getCell(excelColumns[fieldIndex]!!)
-                    item.put(field, if (cell == null) "" else formatter.formatCellValue(cell).trim())
-                }
-                if (item.optString("Branch Name").isNotBlank()) imported.add(item)
+        for (rowNumber in 2..51) {
+            val item = JSONObject()
+            fields.forEachIndexed { fieldIndex, field ->
+                item.put(field, readCellValue(sheetDoc, rowNumber, excelColumns[fieldIndex]!!, parts.sharedStrings))
             }
-            workbook.close()
+            if (item.optString("Branch Name").isNotBlank()) imported.add(item)
         }
         records.clear()
         records.addAll(imported)
         saveAll()
         editing = -1
         showScreen()
-        Toast.makeText(this, "Imported ${imported.size} records from Excel", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Imported " + imported.size + " records from Excel", Toast.LENGTH_LONG).show()
     }
 
-    private fun writeRecordsToTemplate(workbook: org.apache.poi.ss.usermodel.Workbook) {
-        val sheet = workbook.getSheet("KPL") ?: workbook.getSheetAt(0)
-        val styleRow = sheet.getRow(1)
-        for (i in 0 until 50) {
-            val row = sheet.getRow(i + 1) ?: sheet.createRow(i + 1)
-            if (styleRow != null && row !== styleRow) {
-                for (col in 0 until 35) {
-                    if (row.getCell(col) == null) {
-                        val cell = row.createCell(col)
-                        styleRow.getCell(col)?.let { cell.cellStyle = it.cellStyle }
-                    }
-                }
+    private fun getOrCreateRow(doc: Document, sheetData: Element, rowNumber: Int): Element {
+        elements(sheetData, "row").firstOrNull { it.getAttribute("r") == rowNumber.toString() }?.let { return it }
+        val row = doc.createElementNS(sheetData.namespaceURI, "row")
+        row.setAttribute("r", rowNumber.toString())
+        val existing = elements(sheetData, "row").firstOrNull { (it.getAttribute("r").toIntOrNull() ?: Int.MAX_VALUE) > rowNumber }
+        if (existing != null) sheetData.insertBefore(row, existing) else sheetData.appendChild(row)
+        return row
+    }
+
+    private fun getOrCreateCell(doc: Document, row: Element, column: Int, rowNumber: Int, styleRow: Element?): Element {
+        val reference = cellRef(column, rowNumber)
+        findCell(row, reference)?.let { return it }
+        val cell = doc.createElementNS(row.namespaceURI, "c")
+        cell.setAttribute("r", reference)
+        val style = styleRow?.let { findCell(it, cellRef(column, 2))?.getAttribute("s") }.orEmpty()
+        if (style.isNotEmpty()) cell.setAttribute("s", style)
+        val before = elements(row, "c").firstOrNull { cellColumn(it.getAttribute("r")) > column }
+        if (before != null) row.insertBefore(cell, before) else row.appendChild(cell)
+        return cell
+    }
+
+    private fun setInlineString(doc: Document, cell: Element, value: String) {
+        while (cell.hasChildNodes()) cell.removeChild(cell.firstChild)
+        cell.setAttribute("t", "inlineStr")
+        if (value.isNotEmpty()) {
+            val inline = doc.createElementNS(cell.namespaceURI, "is")
+            val textNode = doc.createElementNS(cell.namespaceURI, "t")
+            if (value.firstOrNull()?.isWhitespace() == true || value.lastOrNull()?.isWhitespace() == true) {
+                textNode.setAttributeNS("http://www.w3.org/XML/1998/namespace", "xml:space", "preserve")
             }
+            textNode.appendChild(doc.createTextNode(value))
+            inline.appendChild(textNode)
+            cell.appendChild(inline)
+        }
+    }
+
+    private fun writeRecordsToTemplate(template: ByteArray): ByteArray {
+        val parts = loadXlsx(template)
+        val sheetDoc = parseXml(parts.entries[parts.sheetPath]!!)
+        val sheetData = elements(sheetDoc, "sheetData").firstOrNull() ?: error("Worksheet has no sheetData")
+        val styleRow = elements(sheetData, "row").firstOrNull { it.getAttribute("r") == "2" }
+        for (i in 0 until 50) {
+            val rowNumber = i + 2
+            val row = getOrCreateRow(sheetDoc, sheetData, rowNumber)
             excelColumns.forEach { (fieldIndex, columnIndex) ->
-                val cell = row.getCell(columnIndex) ?: row.createCell(columnIndex)
+                val cell = getOrCreateCell(sheetDoc, row, columnIndex, rowNumber, styleRow)
                 val value = records.getOrNull(i)?.optString(fields[fieldIndex]).orEmpty()
-                cell.setCellValue(value)
+                setInlineString(sheetDoc, cell, value)
             }
         }
-        val totalRow = sheet.getRow(51) ?: sheet.createRow(51)
-        val totalCell = totalRow.getCell(15) ?: totalRow.createCell(15)
-        totalCell.cellFormula = "SUM(P2:P51)"
+        val totalRowNumber = 52
+        val totalRow = getOrCreateRow(sheetDoc, sheetData, totalRowNumber)
+        val totalCell = getOrCreateCell(sheetDoc, totalRow, 15, totalRowNumber, styleRow)
+        while (totalCell.hasChildNodes()) totalCell.removeChild(totalCell.firstChild)
+        totalCell.removeAttribute("t")
+        val formula = sheetDoc.createElementNS(totalCell.namespaceURI, "f")
+        formula.appendChild(sheetDoc.createTextNode("SUM(P2:P51)"))
+        totalCell.appendChild(formula)
+        totalCell.appendChild(sheetDoc.createElementNS(totalCell.namespaceURI, "v"))
+        parts.entries[parts.sheetPath] = xmlBytes(sheetDoc)
+        return writeZip(parts.entries)
     }
 
     private fun refresh() {
