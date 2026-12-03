@@ -20,3 +20,7 @@ android {
         jvmTarget = "17"
     }
 }
+
+dependencies {
+    implementation("org.apache.poi:poi-ooxml:5.2.5")
+}
