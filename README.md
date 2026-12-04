@@ -7,7 +7,9 @@ Offline-first Android project for travel allowance entries. Records are stored l
 - Add, edit, delete and search records.
 - Local record count and amount total.
 - Android Studio project (Kotlin).
-- Excel template-preserving export is planned; the supplied workbook asset still needs to be added to the project.
+- Excel import and export using the bundled KPL template (`app/src/main/assets/template.xlsx`), including the Total Amount.
+- All columns B to AI are kept through import and export; columns not on the form are stored but not shown.
+- Profile screen with photo, name and restorable copies of old data (stored on the device).
 
 ## Build
 Open in Android Studio with JDK 17 and build the APK. Minimum Android 6.0 (API 23).
