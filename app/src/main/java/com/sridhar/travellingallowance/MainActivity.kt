@@ -1,6 +1,9 @@
 package com.sridhar.travellingallowance
 
 import android.app.Activity
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.content.Intent
 import android.net.Uri
 import android.app.AlertDialog
@@ -56,8 +59,206 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         val saved = JSONArray(prefs.getString("records","[]"))
         for (i in 0 until saved.length()) records.add(saved.getJSONObject(i))
-        showSplashScreen()
+        showLoginScreen()
     }
+
+    // Soft UI login inspired by the supplied reference video.
+    // This project is intentionally offline-first and has no authentication server.
+    private var loginDark = false
+    private var joinMode = false
+
+    private fun softShape(color: Int, radius: Float = 22f, stroke: Int? = null): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.dp().toFloat()
+            if (stroke != null) setStroke(1.dp(), stroke)
+        }
+
+    private fun showLoginScreen() {
+        val bg = if (loginDark) 0xff171717.toInt() else 0xfff4f0e8.toInt()
+        val surface = if (loginDark) 0xff222222.toInt() else 0xfff8f5ef.toInt()
+        val text = if (loginDark) 0xfff4f0e8.toInt() else 0xff292725.toInt()
+        val muted = if (loginDark) 0xffaaa39b.toInt() else 0xff827b73.toInt()
+        val accent = 0xffe45b43.toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(26.dp(), 26.dp(), 26.dp(), 22.dp())
+            setBackgroundColor(bg)
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = TextView(this).apply {
+            text = "TRAVEL ALLOWANCE"
+            textSize = 12f
+            letterSpacing = .16f
+            setTextColor(muted)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        val theme = TextView(this).apply {
+            text = if (loginDark) "☀  Light" else "☾  Dark"
+            textSize = 13f
+            setTextColor(text)
+            gravity = Gravity.CENTER
+            setPadding(16.dp(), 10.dp(), 16.dp(), 10.dp())
+            background = softShape(surface, 24f)
+            elevation = 5.dp().toFloat()
+            setOnClickListener { loginDark = !loginDark; showLoginScreen() }
+        }
+        top.addView(theme)
+        root.addView(top, LinearLayout.LayoutParams(-1, -2))
+        val headline = TextView(this).apply {
+            text = "The softest login you'll see today"
+            textSize = 28f
+            setTextColor(accent)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setLineSpacing(1.dp().toFloat(), 1.02f)
+        }
+        root.addView(headline, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = 34.dp()
+        })
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = softShape(if (loginDark) 0xff202020.toInt() else 0xffe9e4db.toInt(), 30f)
+            setPadding(5.dp(), 5.dp(), 5.dp(), 5.dp())
+        }
+        fun tab(label: String, selected: Boolean, action: () -> Unit): TextView =
+            TextView(this).apply {
+                text = label
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setTextColor(if (selected) 0xffffffff.toInt() else muted)
+                setPadding(24.dp(), 12.dp(), 24.dp(), 12.dp())
+                background = if (selected) softShape(accent, 26f) else null
+                setOnClickListener { action() }
+            }
+        tabs.addView(tab("Sign in", !joinMode) { joinMode = false; showLoginScreen() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        tabs.addView(tab("Join", joinMode) { joinMode = true; showLoginScreen() },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 26.dp() })
+
+        val emblem = TextView(this).apply {
+            text = "◎"
+            textSize = 72f
+            gravity = Gravity.CENTER
+            setTextColor(accent)
+            background = softShape(surface, 100f)
+            elevation = 10.dp().toFloat()
+        }
+        root.addView(emblem, LinearLayout.LayoutParams(142.dp(), 142.dp()).apply {
+            topMargin = 28.dp()
+        })
+        val welcome = TextView(this).apply {
+            text = if (joinMode) "Create your account" else "Welcome back"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(text)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+        }
+        root.addView(welcome, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 20.dp() })
+        val subtitle = TextView(this).apply {
+            text = if (joinMode) "A simple way to manage your travel records" else "Your travel records are ready when you are"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+        }
+        root.addView(subtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 7.dp() })
+
+        fun field(hintText: String, password: Boolean = false): EditText =
+            EditText(this).apply {
+                hint = hintText
+                textSize = 15f
+                setTextColor(text)
+                setHintTextColor(muted)
+                singleLine = true
+                inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    else if (hintText == "Email address") InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    else InputType.TYPE_CLASS_TEXT
+                setPadding(18.dp(), 5.dp(), 18.dp(), 5.dp())
+                background = softShape(surface, 18f, if (loginDark) 0xff393939.toInt() else 0xffe6dfd4.toInt())
+                elevation = 3.dp().toFloat()
+            }
+        val email = field("Email address")
+        root.addView(email, LinearLayout.LayoutParams(-1, 56.dp()).apply { topMargin = 24.dp() })
+        val password = field(if (joinMode) "Create password (visual demo)" else "Password", true)
+        root.addView(password, LinearLayout.LayoutParams(-1, 56.dp()).apply { topMargin = 12.dp() })
+        if (joinMode) {
+            val confirm = field("Confirm password", true)
+            root.addView(confirm, LinearLayout.LayoutParams(-1, 56.dp()).apply { topMargin = 12.dp() })
+        }
+        val continueButton = TextView(this).apply {
+            text = "➜"
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(0xffffffff.toInt())
+            background = softShape(accent, 50f)
+            elevation = 8.dp().toFloat()
+            contentDescription = "Continue offline"
+            setOnClickListener {
+                if (email.text.isNullOrBlank()) {
+                    email.error = "Enter an email address"
+                    return@setOnClickListener
+                }
+                if (password.text.isNullOrBlank()) {
+                    password.error = "Enter a password to continue"
+                    return@setOnClickListener
+                }
+                showLoginSuccess()
+            }
+        }
+        root.addView(continueButton, LinearLayout.LayoutParams(66.dp(), 66.dp()).apply {
+            gravity = Gravity.CENTER
+            topMargin = 22.dp()
+        })
+        val note = TextView(this).apply {
+            text = "Offline app • no account or password is sent or stored"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+        }
+        root.addView(note, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 16.dp() })
+        setContentView(root)
+    }
+
+    private fun showLoginSuccess() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(28.dp(), 28.dp(), 28.dp(), 28.dp())
+            setBackgroundColor(if (loginDark) 0xff171717.toInt() else 0xfff4f0e8.toInt())
+        }
+        val mark = TextView(this).apply {
+            text = "✓"
+            textSize = 64f
+            gravity = Gravity.CENTER
+            setTextColor(0xffffffff.toInt())
+            background = softShape(0xffe45b43.toInt(), 100f)
+            elevation = 10.dp().toFloat()
+        }
+        root.addView(mark, LinearLayout.LayoutParams(130.dp(), 130.dp()))
+        root.addView(TextView(this).apply {
+            text = "You're in!"
+            textSize = 30f
+            gravity = Gravity.CENTER
+            setTextColor(if (loginDark) 0xfff4f0e8.toInt() else 0xff292725.toInt())
+            typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 24.dp() })
+        root.addView(TextView(this).apply {
+            text = "Opening your offline travel allowance workspace…"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(if (loginDark) 0xffaaa39b.toInt() else 0xff827b73.toInt())
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 8.dp() })
+        setContentView(root)
+        Handler(Looper.getMainLooper()).postDelayed({ showSplashScreen() }, 950)
+    }
+
     private fun showSplashScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
