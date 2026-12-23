@@ -158,7 +158,7 @@ class MainActivity : Activity() {
             text = if (joinMode) "Create your account" else "Welcome back"
             textSize = 25f
             gravity = Gravity.CENTER
-            setTextColor(text)
+            setTextColor(textColor)
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
         }
         root.addView(welcome, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 20.dp() })
@@ -174,7 +174,7 @@ class MainActivity : Activity() {
             EditText(this).apply {
                 hint = hintText
                 textSize = 15f
-                setTextColor(text)
+                setTextColor(textColor)
                 setHintTextColor(muted)
                 setSingleLine(true)
                 inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
