@@ -70,14 +70,14 @@ class MainActivity : Activity() {
     private fun softShape(color: Int, radius: Float = 22f, stroke: Int? = null): GradientDrawable =
         GradientDrawable().apply {
             setColor(color)
-            cornerRadius = radius.dp().toFloat()
+            cornerRadius = (radius * resources.displayMetrics.density)
             if (stroke != null) setStroke(1.dp(), stroke)
         }
 
     private fun showLoginScreen() {
         val bg = if (loginDark) 0xff171717.toInt() else 0xfff4f0e8.toInt()
         val surface = if (loginDark) 0xff222222.toInt() else 0xfff8f5ef.toInt()
-        val text = if (loginDark) 0xfff4f0e8.toInt() else 0xff292725.toInt()
+        val textColor = if (loginDark) 0xfff4f0e8.toInt() else 0xff292725.toInt()
         val muted = if (loginDark) 0xffaaa39b.toInt() else 0xff827b73.toInt()
         val accent = 0xffe45b43.toInt()
         val root = LinearLayout(this).apply {
@@ -101,7 +101,7 @@ class MainActivity : Activity() {
         val theme = TextView(this).apply {
             text = if (loginDark) "☀  Light" else "☾  Dark"
             textSize = 13f
-            setTextColor(text)
+            setTextColor(textColor)
             gravity = Gravity.CENTER
             setPadding(16.dp(), 10.dp(), 16.dp(), 10.dp())
             background = softShape(surface, 24f)
@@ -176,7 +176,7 @@ class MainActivity : Activity() {
                 textSize = 15f
                 setTextColor(text)
                 setHintTextColor(muted)
-                singleLine = true
+                setSingleLine(true)
                 inputType = if (password) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                     else if (hintText == "Email address") InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                     else InputType.TYPE_CLASS_TEXT
